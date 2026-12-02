@@ -23,6 +23,36 @@ return {
     },
     config = function(_, opts)
       require("codediff").setup(opts)
+
+      -- "right only" view: squash the original (old) pane to a sliver so the
+      -- modified pane fills the screen but keeps its side-by-side highlights.
+      -- (closing the original window would make codediff tear down the diff)
+      local layout = require("codediff.ui.layout")
+      local lifecycle = require("codediff.ui.lifecycle")
+      local right_only = false
+      local arrange = layout.arrange
+      layout.arrange = function(tabpage)
+        arrange(tabpage)
+        if not right_only then
+          return
+        end
+        local s = lifecycle.get_session(tabpage)
+        if not s or s.layout == "inline" or s.single_pane then
+          return
+        end
+        local o, m = s.original_win, s.modified_win
+        if o and m and o ~= m and vim.api.nvim_win_is_valid(o) and vim.api.nvim_win_is_valid(m) then
+          if vim.api.nvim_get_current_win() == o then
+            vim.api.nvim_set_current_win(m)
+          end
+          vim.api.nvim_win_set_width(o, 1)
+        end
+      end
+      local function toggle_right_only()
+        right_only = not right_only
+        layout.arrange(vim.api.nvim_get_current_tabpage())
+      end
+
       -- disable smooth scrolling in codediff buffers
       local touched = {}
       local function in_codediff_tab()
@@ -40,6 +70,7 @@ return {
             if vim.api.nvim_buf_is_valid(args.buf) and in_codediff_tab() then
               vim.b[args.buf].snacks_scroll = false
               touched[args.buf] = true
+              vim.keymap.set("n", "T", toggle_right_only, { buffer = args.buf, desc = "CodeDiff: toggle new-file-only view" })
             end
           end)
         end,
@@ -50,6 +81,7 @@ return {
           for buf in pairs(touched) do
             if vim.api.nvim_buf_is_valid(buf) then
               vim.b[buf].snacks_scroll = nil
+              pcall(vim.keymap.del, "n", "T", { buffer = buf })
             end
           end
           touched = {}
